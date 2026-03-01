@@ -1,8 +1,6 @@
 # Set the project name
 project(cpplibxml2_test)
 
-include(GoogleTest)
-
 # Enable testing
 enable_testing()
 
@@ -11,6 +9,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 # Add the test executable
 add_executable(${PROJECT_NAME}
         DocClassTest.cpp
+        DocBuilderTest.cpp
         helper.hpp
         ParserOptionsTest.cpp
         ErrorTypesTest.cpp
@@ -62,4 +61,3 @@ set_project_warnings(${PROJECT_NAME})
 # Add the test
 include(GoogleTest)
 gtest_discover_tests(${PROJECT_NAME})
-

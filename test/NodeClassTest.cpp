@@ -117,7 +117,8 @@ TEST(NodeClass, GetValueNotANumber)
     EXPECT_FALSE(PriceNode.value().valueAsDouble());
 
     // Convert value to number
-    PriceNode.value().addValue("42.4");
+    const auto addValueRes = PriceNode.value().addValue("42.4");
+    ASSERT_TRUE(addValueRes) << addValueRes.error().what();
     ASSERT_TRUE(PriceNode.value().valueAsInt());
     EXPECT_EQ(PriceNode.value().valueAsInt().value(), 42);
     ASSERT_TRUE(PriceNode.value().valueAsLong());
@@ -238,7 +239,52 @@ TEST(NodeClass, AddValueToNode)
     ASSERT_TRUE(newNode);
     ASSERT_TRUE(newNode.value().name());
     EXPECT_STREQ(newNode.value().name().value().data(), "price");
-    newNode.value().addValue("Hello World!");
+    const auto addValueRes = newNode.value().addValue("Hello World!");
+    ASSERT_TRUE(addValueRes) << addValueRes.error().what();
     ASSERT_TRUE(newNode.value().value());
     EXPECT_STREQ(newNode.value().value().value().c_str(), "Hello World!");
+}
+
+TEST(NodeClass, GetAttributes)
+{
+    const auto DocRes =
+        cpplibxml2::Doc::parse(R"(<?xml version="1.0"?><catalog id="42" class="World"></catalog>)");
+    ASSERT_TRUE(DocRes);
+    const auto Root = DocRes.value().root();
+    ASSERT_TRUE(Root);
+
+    const auto idAttr = Root.value().findAttribute("id");
+    ASSERT_TRUE(idAttr);
+    ASSERT_TRUE(idAttr.value().name());
+    EXPECT_STREQ(idAttr.value().name().value().data(), "id");
+    ASSERT_TRUE(idAttr.value().value());
+    EXPECT_STREQ(idAttr.value().value().value().c_str(), "42");
+    ASSERT_TRUE(idAttr.value().valueAsInt());
+    EXPECT_EQ(idAttr.value().valueAsInt().value(), 42);
+
+    const auto attrs = Root.value().getAttributes();
+    ASSERT_TRUE(attrs);
+    EXPECT_EQ(attrs.value().size(), 2);
+}
+
+TEST(NodeClass, SetAndRemoveAttribute)
+{
+    const auto DocRes = cpplibxml2::Doc::parse(R"(<?xml version="1.0"?><catalog></catalog>)");
+    ASSERT_TRUE(DocRes);
+    const auto Root = DocRes.value().root();
+    ASSERT_TRUE(Root);
+
+    const auto setRes = Root.value().setAttribute("id", "123");
+    ASSERT_TRUE(setRes) << setRes.error().what();
+
+    const auto idAttr = Root.value().findAttribute("id");
+    ASSERT_TRUE(idAttr);
+    ASSERT_TRUE(idAttr.value().value());
+    EXPECT_STREQ(idAttr.value().value().value().c_str(), "123");
+
+    const auto removeRes = Root.value().removeAttribute("id");
+    ASSERT_TRUE(removeRes) << removeRes.error().what();
+
+    const auto missingAttr = Root.value().findAttribute("id");
+    EXPECT_FALSE(missingAttr);
 }

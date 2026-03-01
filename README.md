@@ -7,9 +7,18 @@ It makes it easy to parse, manipulate and serialize XML documents in C++ project
 
 - Fully C++23-compatible
 - Lightweight wrappers for libxml2 APIs
+- DOM-only API (no SAX/streaming yet)
+- Errors returned via `std::expected`
 - Cross-platform: Windows, Linux, macOS
 - CMake build system for easy integration
 - Automated tests and continuous integration
+
+## Scope & Priorities
+
+- **Priority:** Attribute handling and Namespace support
+- **DOM scope:** Document/Node creation, traversal, mutation, and serialization
+- **Attribute object:** Dedicated `Attribute` type for access and conversion
+- **Builder:** `DocBuilder` for creating new documents and transforming existing ones
 
 ## Prerequisites
 
@@ -49,26 +58,96 @@ sudo apt-get update sudo apt-get install build-essential cmake
 #include <cpplibxml2.hpp> 
 #include <print>
 
-int main() { 
-    // Load an XML document from file 
-    auto doc = cpplibxml2::Document::loadFromFile("example.xml");
-    
-    // Access the root node
-    auto root = doc.root();
-    std::println("Root element: {}", root.name());
-    
-    // Read an attribute
-    if (root.hasAttribute("id")) {
-        std::println("ID: {}", root.attribute("id").asString());
+int main() {
+    auto docRes = cpplibxml2::Doc::parseFile("example.xml");
+    if (!docRes) {
+        std::println("Failed to parse: {}", docRes.error().what());
+        return 1;
     }
 
-    // Serialize back to string
-    std::println("{}", doc.toString());
+    auto rootRes = docRes->root();
+    if (!rootRes) {
+        std::println("No root node: {}", rootRes.error().what());
+        return 1;
+    }
+
+    auto nameRes = rootRes->name();
+    if (!nameRes) {
+        std::println("Failed to read name: {}", nameRes.error().what());
+        return 1;
+    }
+
+    std::println("Root element: {}", nameRes.value());
+
+    auto xmlRes = docRes->dump();
+    if (xmlRes) {
+        std::println("{}", xmlRes.value());
+    }
+
     return 0;
 }
 ```
 
 > Note: Class and method names may vary by version. See the `include/` directory for the current API.
+
+## DocBuilder Example
+
+```cpp
+#include <cpplibxml2.hpp>
+#include <print>
+
+int main() {
+    auto builderRes = cpplibxml2::DocBuilder::create("catalog");
+    if (!builderRes) {
+        std::println("Builder error: {}", builderRes.error().what());
+        return 1;
+    }
+    auto builder = std::move(builderRes.value());
+
+    auto rootRes = builder.root();
+    if (!rootRes) {
+        std::println("Root error: {}", rootRes.error().what());
+        return 1;
+    }
+
+    auto setRes = rootRes->setAttribute("id", "42");
+    if (!setRes) {
+        std::println("Set attribute failed: {}", setRes.error().what());
+        return 1;
+    }
+
+    auto docRes = builder.build();
+    if (!docRes) {
+        std::println("Build failed: {}", docRes.error().what());
+        return 1;
+    }
+
+    auto xmlRes = docRes->dump(true);
+    if (xmlRes) {
+        std::println("{}", xmlRes.value());
+    }
+
+    return 0;
+}
+```
+
+## Attribute Mutation
+
+```cpp
+#include <cpplibxml2.hpp>
+
+void updateAttribute(cpplibxml2::Node &node) {
+    auto setRes = node.setAttribute("class", "active");
+    if (!setRes) {
+        return;
+    }
+
+    auto removeRes = node.removeAttribute("obsolete");
+    if (!removeRes) {
+        return;
+    }
+}
+```
 
 ## Running Tests
 

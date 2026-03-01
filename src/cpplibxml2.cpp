@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <libxml/parser.h>
+#include <libxml/tree.h>
 
 #include <memory>
 
@@ -72,6 +73,21 @@ struct Node::Impl
 {
     xmlNodePtr node;
 };
+
+struct Attribute::Impl
+{
+    xmlAttrPtr attr;
+};
+
+Attribute::Attribute() : impl(std::make_unique<Impl>())
+{
+}
+
+Attribute::Attribute(Attribute &&) noexcept = default;
+
+Attribute::~Attribute() = default;
+
+Attribute &Attribute::operator=(Attribute &&) noexcept = default;
 
 std::expected<Node, RuntimeError> Doc::root() const noexcept
 {
@@ -311,33 +327,254 @@ std::expected<Node, RuntimeError> Node::addChild(const std::string_view name) co
     return rootNode;
 }
 
-void Node::addValue(const std::string_view value) const
+std::expected<void, RuntimeError> Node::addValue(const std::string_view value) const noexcept
 {
     if (!this->impl->node)
-        throw RuntimeError{"Node not found."};
+        return std::unexpected{RuntimeError{"Node not found."}};
 
     const auto res = xmlNodeSetContent(this->impl->node, reinterpret_cast<const unsigned char *>(value.data()));
     if (res == 1)
-        throw RuntimeError{"Failed to add value."};
+        return std::unexpected{RuntimeError{"Failed to add value."}};
     if (res == -1)
-        throw RuntimeError{"Memory allocation to add this value failed"};
+        return std::unexpected{RuntimeError{"Memory allocation to add this value failed"}};
+
+    return {};
 }
 
-void Node::addNamespace(const std::string_view prefix, const std::string_view uri) const
+std::expected<void, RuntimeError> Node::addNamespace(const std::string_view prefix,
+                                                     const std::string_view uri) const noexcept
 {
     if (!this->impl->node)
-        throw RuntimeError{"Node not found."};
+        return std::unexpected{RuntimeError{"Node not found."}};
     const auto ns = xmlNewNs(this->impl->node, reinterpret_cast<const unsigned char *>(uri.data()),
                              reinterpret_cast<const unsigned char *>(prefix.data()));
     if (!ns)
-        throw RuntimeError{"Failed to add namespace."};
+        return std::unexpected{RuntimeError{"Failed to add namespace."}};
     xmlSetNs(this->impl->node, ns);
+
+    return {};
 }
 
-void Node::removeNamespace() const
+std::expected<void, RuntimeError> Node::removeNamespace() const noexcept
 {
     if (!this->impl->node)
-        throw RuntimeError{"Node not found."};
+        return std::unexpected{RuntimeError{"Node not found."}};
     xmlSetNs(this->impl->node, nullptr);
+
+    return {};
+}
+
+std::expected<Attribute, RuntimeError> Node::findAttribute(const std::string_view name) const noexcept
+{
+    if (!this->impl->node)
+        return std::unexpected{RuntimeError{"Node not found."}};
+    for (auto attr = this->impl->node->properties; attr; attr = attr->next)
+    {
+        if (auto attrName = std::string_view{reinterpret_cast<const char *>(attr->name)}; attrName == name)
+        {
+            auto attribute = Attribute{};
+            attribute.impl->attr = attr;
+            return attribute;
+        }
+    }
+    return std::unexpected{RuntimeError{"Attribute not found."}};
+}
+
+std::expected<std::vector<Attribute>, RuntimeError> Node::getAttributes() const noexcept
+{
+    if (!this->impl->node)
+        return std::unexpected{RuntimeError{"Node is null."}};
+
+    std::vector<Attribute> result;
+    for (auto attr = this->impl->node->properties; attr; attr = attr->next)
+    {
+        auto attribute = Attribute{};
+        attribute.impl->attr = attr;
+        result.emplace_back(std::move(attribute));
+    }
+
+    return result;
+}
+
+std::expected<std::string_view, RuntimeError> Attribute::name() const noexcept
+{
+    if (!this->impl->attr)
+        return std::unexpected{RuntimeError{"Attribute is null."}};
+    return std::string_view{reinterpret_cast<const char *>(this->impl->attr->name)};
+}
+
+std::expected<std::string, RuntimeError> Attribute::value() const noexcept
+{
+    if (!this->impl->attr)
+        return std::unexpected{RuntimeError{"Attribute is null."}};
+    const auto content = xmlChar_t{xmlNodeListGetString(this->impl->attr->doc, this->impl->attr->children, 1)};
+    if (!content)
+        return std::unexpected{RuntimeError{"Failed to get attribute value."}};
+
+    std::string result(reinterpret_cast<const char *>(content.get()));
+    return result;
+}
+
+std::expected<float, InvalidArgument> Attribute::valueAsFloat() const
+{
+    auto lambda = [](const std::string &in) { return std::stof(in); };
+    return this->value()
+        .transform_error([](auto &&in) { return InvalidArgument{std::string{in.what()}}; })
+        .and_then([lambda](std::string &&in) { return to_value<std::string, float>(lambda, std::move(in)); });
+}
+
+std::expected<double, InvalidArgument> Attribute::valueAsDouble() const
+{
+    auto lambda = [](const std::string &in) { return std::stod(in); };
+    return this->value()
+        .transform_error([](auto &&in) { return InvalidArgument{std::string{in.what()}}; })
+        .and_then([lambda](std::string &&in) { return to_value<std::string, double>(lambda, std::move(in)); });
+}
+
+std::expected<int, InvalidArgument> Attribute::valueAsInt(int base) const
+{
+    auto lambda = [base](const std::string &in) { return std::stoi(in, nullptr, base); };
+    return this->value()
+        .transform_error([](auto &&in) { return InvalidArgument{std::string{in.what()}}; })
+        .and_then([lambda](std::string &&in) { return to_value<std::string, int>(lambda, std::move(in)); });
+}
+
+std::expected<long, InvalidArgument> Attribute::valueAsLong(int base) const
+{
+    auto lambda = [base](const std::string &in) { return std::stol(in, nullptr, base); };
+    return this->value()
+        .transform_error([](auto &&in) { return InvalidArgument{std::string{in.what()}}; })
+        .and_then([lambda](std::string &&in) { return to_value<std::string, long>(lambda, std::move(in)); });
+}
+
+std::expected<long long, InvalidArgument> Attribute::valueAsLongLong(int base) const
+{
+    auto lambda = [base](const std::string &in) { return std::stoll(in, nullptr, base); };
+    return this->value()
+        .transform_error([](auto &&in) { return InvalidArgument{std::string{in.what()}}; })
+        .and_then([lambda](std::string &&in) { return to_value<std::string, long long>(lambda, std::move(in)); });
+}
+
+std::pair<std::string_view, std::string_view> Attribute::getNamespace() const noexcept
+{
+    if (!this->impl->attr)
+        return {};
+    if (this->impl->attr->ns)
+    {
+        return {std::string_view{reinterpret_cast<const char *>(this->impl->attr->ns->prefix)},
+                std::string_view{reinterpret_cast<const char *>(this->impl->attr->ns->href)}};
+    }
+
+    return {};
+}
+
+struct DocBuilder::Impl
+{
+    xmlDocPtr_t doc;
+};
+
+DocBuilder::DocBuilder() : impl(std::make_unique<Impl>())
+{
+}
+
+DocBuilder::DocBuilder(DocBuilder &&) noexcept = default;
+
+DocBuilder::~DocBuilder() = default;
+
+DocBuilder &DocBuilder::operator=(DocBuilder &&) noexcept = default;
+
+std::expected<DocBuilder, RuntimeError> DocBuilder::create(const std::string_view rootName) noexcept
+{
+    if (rootName.empty())
+        return std::unexpected{RuntimeError{"Root name is empty."}};
+
+    auto doc = xmlDocPtr_t{xmlNewDoc(reinterpret_cast<const unsigned char *>("1.0"))};
+    if (!doc)
+        return std::unexpected{RuntimeError{"Failed to create document."}};
+
+    const auto root = xmlNewNode(nullptr, reinterpret_cast<const unsigned char *>(rootName.data()));
+    if (!root)
+        return std::unexpected{RuntimeError{"Failed to create root node."}};
+
+    xmlDocSetRootElement(doc.get(), root);
+
+    auto builder = DocBuilder{};
+    builder.impl->doc = std::move(doc);
+    return builder;
+}
+
+std::expected<DocBuilder, RuntimeError> DocBuilder::from(const Doc &templateDoc) noexcept
+{
+    if (!templateDoc.impl || !templateDoc.impl->doc)
+        return std::unexpected{RuntimeError{"Template document is null."}};
+
+    auto copy = xmlDocPtr_t{xmlCopyDoc(templateDoc.impl->doc.get(), 1)};
+    if (!copy)
+        return std::unexpected{RuntimeError{"Failed to copy template document."}};
+
+    auto builder = DocBuilder{};
+    builder.impl->doc = std::move(copy);
+    return builder;
+}
+
+std::expected<Node, RuntimeError> DocBuilder::root() const noexcept
+{
+    if (!this->impl || !this->impl->doc)
+        return std::unexpected{RuntimeError{"Document is null."}};
+
+    const auto root = xmlDocGetRootElement(this->impl->doc.get());
+    if (!root)
+        return std::unexpected{RuntimeError{"Document has no root node."}};
+
+    auto rootNode = Node{};
+    rootNode.impl->node = root;
+    return rootNode;
+}
+
+std::expected<Doc, RuntimeError> DocBuilder::build() const noexcept
+{
+    if (!this->impl || !this->impl->doc)
+        return std::unexpected{RuntimeError{"Document is null."}};
+
+    auto copy = xmlDocPtr_t{xmlCopyDoc(this->impl->doc.get(), 1)};
+    if (!copy)
+        return std::unexpected{RuntimeError{"Failed to build document."}};
+
+    auto result = Doc{};
+    result.impl->doc = std::move(copy);
+    return result;
+}
+
+std::expected<void, RuntimeError> Node::setAttribute(const std::string_view name,
+                                                     const std::string_view value) const noexcept
+{
+    if (!this->impl->node)
+        return std::unexpected{RuntimeError{"Node not found."}};
+    if (name.empty())
+        return std::unexpected{RuntimeError{"Attribute name is empty."}};
+
+    const auto attr = xmlSetProp(this->impl->node, reinterpret_cast<const unsigned char *>(name.data()),
+                                 reinterpret_cast<const unsigned char *>(value.data()));
+    if (!attr)
+        return std::unexpected{RuntimeError{"Failed to set attribute."}};
+
+    return {};
+}
+
+std::expected<void, RuntimeError> Node::removeAttribute(const std::string_view name) const noexcept
+{
+    if (!this->impl->node)
+        return std::unexpected{RuntimeError{"Node not found."}};
+    if (name.empty())
+        return std::unexpected{RuntimeError{"Attribute name is empty."}};
+
+    const auto attr = xmlHasProp(this->impl->node, reinterpret_cast<const unsigned char *>(name.data()));
+    if (!attr)
+        return std::unexpected{RuntimeError{"Attribute not found."}};
+
+    if (xmlRemoveProp(attr) != 0)
+        return std::unexpected{RuntimeError{"Failed to remove attribute."}};
+
+    return {};
 }
 } // namespace cpplibxml2

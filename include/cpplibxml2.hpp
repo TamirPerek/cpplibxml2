@@ -5,11 +5,16 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
 namespace cpplibxml2
 {
+// DOM-only interface; errors are reported via std::expected.
+class Attribute;
+
 enum class ParserOptions : int
 {
     Recover = 1 << 0,         /* recover on errors */
@@ -115,6 +120,8 @@ class Doc
     struct Impl;
     std::unique_ptr<Impl> impl;
 
+    friend class DocBuilder;
+
     Doc();
 
   public:
@@ -128,15 +135,41 @@ class Doc
 
     Doc &operator=(Doc &&) noexcept;
 
+    /**
+     * Parse an XML document from a file.
+     *
+     * @param path File system path to the XML file
+     * @param options Parser options bitmask
+     * @return Parsed document or error
+     */
     [[nodiscard]] static std::expected<Doc, RuntimeError> parseFile(
         const std::filesystem::path &, ParserOptions options = ParserOptions::NoEnt | ParserOptions::DtdLoad) noexcept;
 
+    /**
+     * Parse an XML document from an in-memory string.
+     *
+     * @param input XML content
+     * @param options Parser options bitmask
+     * @return Parsed document or error
+     */
     [[nodiscard]] static std::expected<Doc, RuntimeError> parse(std::string_view,
                                                                 ParserOptions = ParserOptions::NoEnt |
                                                                                 ParserOptions::DtdLoad) noexcept;
 
+    /**
+     * Get the root element node.
+     *
+     * @return Root node or error if missing
+     */
     [[nodiscard]] std::expected<Node, RuntimeError> root() const noexcept;
 
+    /**
+     * Serialize the document to a string.
+     *
+     * @param addWhiteSpaces Pretty-print output if true
+     * @param format Output encoding
+     * @return Serialized XML or error
+     */
     [[nodiscard]] std::expected<std::string, RuntimeError> dump(bool addWhiteSpaces = false,
                                                                 Format format = Format::UTF_8) const noexcept;
 
@@ -153,6 +186,128 @@ class Doc
                                                                Format format = Format::UTF_8) const noexcept;
 };
 
+class DocBuilder
+{
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+
+    DocBuilder();
+
+  public:
+    DocBuilder(const DocBuilder &) = delete;
+
+    DocBuilder(DocBuilder &&) noexcept;
+
+    ~DocBuilder();
+
+    DocBuilder &operator=(const DocBuilder &) = delete;
+
+    DocBuilder &operator=(DocBuilder &&) noexcept;
+
+    /**
+     * Create a new document with a root element.
+     *
+     * @param rootName Name of the root element
+     * @return Builder or error
+     */
+    [[nodiscard]] static std::expected<DocBuilder, RuntimeError> create(std::string_view rootName) noexcept;
+
+    /**
+     * Create a builder from a template document (deep copy).
+     *
+     * @param templateDoc Document to clone
+     * @return Builder or error
+     */
+    [[nodiscard]] static std::expected<DocBuilder, RuntimeError> from(const Doc &templateDoc) noexcept;
+
+    /**
+     * Get the root element node of the builder document.
+     *
+     * @return Root node or error
+     */
+    [[nodiscard]] std::expected<Node, RuntimeError> root() const noexcept;
+
+    /**
+     * Build a new document from the builder state.
+     *
+     * @return New document or error
+     */
+    [[nodiscard]] std::expected<Doc, RuntimeError> build() const noexcept;
+};
+
+class Attribute
+{
+    Attribute();
+
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+
+    friend class Node;
+
+  public:
+    Attribute(const Attribute &) = delete;
+
+    Attribute(Attribute &&) noexcept;
+
+    ~Attribute();
+
+    Attribute &operator=(const Attribute &) = delete;
+
+    Attribute &operator=(Attribute &&) noexcept;
+
+    /**
+     * Get the attribute name.
+     *
+     * @return Attribute name or error
+     */
+    [[nodiscard]] std::expected<std::string_view, RuntimeError> name() const noexcept;
+
+    /**
+     * Get the attribute value as a string.
+     *
+     * @return Attribute value or error
+     */
+    [[nodiscard]] std::expected<std::string, RuntimeError> value() const noexcept;
+
+    /**
+     * Convert the attribute value to a float.
+     */
+    [[nodiscard]] std::expected<float, InvalidArgument> valueAsFloat() const;
+
+    /**
+     * Convert the attribute value to a double.
+     */
+    [[nodiscard]] std::expected<double, InvalidArgument> valueAsDouble() const;
+
+    /**
+     * Convert the attribute value to an int.
+     *
+     * @param base Numeric base
+     */
+    [[nodiscard]] std::expected<int, InvalidArgument> valueAsInt(int base = 10) const;
+
+    /**
+     * Convert the attribute value to a long.
+     *
+     * @param base Numeric base
+     */
+    [[nodiscard]] std::expected<long, InvalidArgument> valueAsLong(int base = 10) const;
+
+    /**
+     * Convert the attribute value to a long long.
+     *
+     * @param base Numeric base
+     */
+    [[nodiscard]] std::expected<long long, InvalidArgument> valueAsLongLong(int base = 10) const;
+
+    /**
+     * Get the namespace prefix and URI of the attribute.
+     *
+     * @return Pair of prefix and URI (empty if none)
+     */
+    [[nodiscard]] std::pair<std::string_view, std::string_view> getNamespace() const noexcept;
+};
+
 class Node
 {
     Node();
@@ -161,6 +316,7 @@ class Node
     std::unique_ptr<Impl> impl;
 
     friend class Doc;
+    friend class DocBuilder;
 
   public:
     Node(const Node &) = delete;
@@ -173,15 +329,43 @@ class Node
 
     Node &operator=(Node &&) noexcept;
 
+    /**
+     * Get the element name.
+     *
+     * @return Node name or error
+     */
     [[nodiscard]] std::expected<std::string_view, RuntimeError> name() const noexcept;
 
+    /**
+     * Find the first child element by name.
+     *
+     * @param name Child element name
+     * @return Matching child or error
+     */
     [[nodiscard]] std::expected<Node, RuntimeError> findChild(std::string_view name) const noexcept;
 
+    /**
+     * Find the first child element by name and namespace URI.
+     *
+     * @param name Child element name
+     * @param nsUri Namespace URI
+     * @return Matching child or error
+     */
     [[nodiscard]] std::expected<Node, RuntimeError> findChild(std::string_view name,
                                                               std::string_view nsUri) const noexcept;
 
+    /**
+     * Get all element children.
+     *
+     * @return Vector of child nodes or error
+     */
     [[nodiscard]] std::expected<std::vector<Node>, RuntimeError> getChildren() const noexcept;
 
+    /**
+     * Get the node text content.
+     *
+     * @return Text content or error
+     */
     [[nodiscard]] std::expected<std::string, RuntimeError> value() const noexcept;
 
 
@@ -236,19 +420,93 @@ class Node
      */
     [[nodiscard]] std::expected<long long, InvalidArgument> valueAsLongLong(int base = 10) const;
 
+    /**
+     * Find an attribute by name.
+     *
+     * @param name Attribute name
+     * @return Attribute or error
+     */
+    [[nodiscard]] std::expected<Attribute, RuntimeError> findAttribute(std::string_view name) const noexcept;
+
+    /**
+     * Get all attributes for this node.
+     *
+     * @return Vector of attributes or error
+     */
+    [[nodiscard]] std::expected<std::vector<Attribute>, RuntimeError> getAttributes() const noexcept;
+
+    /**
+     * Set or update an attribute.
+     *
+     * @param name Attribute name
+     * @param value Attribute value
+     * @return Success or error
+     */
+    [[nodiscard]] std::expected<void, RuntimeError> setAttribute(std::string_view name,
+                                                                 std::string_view value) const noexcept;
+
+    /**
+     * Remove an attribute by name.
+     *
+     * @param name Attribute name
+     * @return Success or error
+     */
+    [[nodiscard]] std::expected<void, RuntimeError> removeAttribute(std::string_view name) const noexcept;
+
+    /**
+     * Find a property (legacy attribute pair) by name.
+     *
+     * @param name Property name
+     * @return Name/value pair or error
+     */
     [[nodiscard]] std::expected<std::pair<std::string_view, std::string_view>, RuntimeError> findProperty(
         std::string_view name) const noexcept;
 
+    /**
+     * Get all properties (legacy attribute pairs).
+     *
+     * @return Vector of name/value pairs
+     */
     [[nodiscard]] std::vector<std::pair<std::string_view, std::string_view>> getProperties() const noexcept;
 
+    /**
+     * Get the namespace prefix and URI of this node.
+     *
+     * @return Pair of prefix and URI (empty if none)
+     */
     [[nodiscard]] std::pair<std::string_view, std::string_view> getNamespace() const noexcept;
 
+    /**
+     * Add a new child element.
+     *
+     * @param name Child element name
+     * @return New child or error
+     */
     [[nodiscard]] std::expected<Node, RuntimeError> addChild(std::string_view) const noexcept;
 
-    void addValue(std::string_view value) const;
+    /**
+     * Set the node text content.
+     *
+     * @param value Text content
+     * @return Success or error
+     */
+    [[nodiscard]] std::expected<void, RuntimeError> addValue(std::string_view value) const noexcept;
 
-    void addNamespace(std::string_view prefix, std::string_view uri) const;
+    /**
+     * Add or set a namespace on this node.
+     *
+     * @param prefix Namespace prefix
+     * @param uri Namespace URI
+     * @return Success or error
+     */
+    [[nodiscard]] std::expected<void, RuntimeError> addNamespace(std::string_view prefix,
+                                                                std::string_view uri) const noexcept;
 
-    void removeNamespace() const;
+    /**
+     * Remove the namespace from this node.
+     *
+     * @return Success or error
+     */
+    [[nodiscard]] std::expected<void, RuntimeError> removeNamespace() const noexcept;
 };
 } // namespace cpplibxml2
