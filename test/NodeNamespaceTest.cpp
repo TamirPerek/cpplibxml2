@@ -3,8 +3,9 @@
 #include "helper.hpp"
 #include <cpplibxml2.hpp>
 
-class NodeNamespaceTest : public testing::Test {
-protected:
+class NodeNamespaceTest : public testing::Test
+{
+  protected:
     void SetUp() override {
         xml = R"(<?xml version="1.0"?><root><child>data</child></root>)";
         doc = cpplibxml2::Doc::parse(xml).value();
@@ -17,7 +18,8 @@ protected:
 };
 
 TEST_F(NodeNamespaceTest, AddNamespaceSuccess) {
-    ASSERT_NO_THROW(root.addNamespace("test", "https://test.com"));
+    const auto addRes = root.addNamespace("test", "https://test.com");
+    ASSERT_TRUE(addRes) << addRes.error().what();
     auto [prefix, uri] = root.getNamespace();
     EXPECT_EQ(prefix, "test");
     EXPECT_EQ(uri, "https://test.com");
@@ -40,27 +42,32 @@ TEST_F(NodeNamespaceTest, AddNamespaceSuccess) {
 // }
 
 TEST_F(NodeNamespaceTest, AddEmptyNamespace) {
-    ASSERT_NO_THROW(root.addNamespace("", "https://test.com"));
+    const auto addRes = root.addNamespace("", "https://test.com");
+    ASSERT_TRUE(addRes) << addRes.error().what();
     auto [prefix, uri] = root.getNamespace();
     EXPECT_TRUE(prefix.empty());
     EXPECT_EQ(uri, "https://test.com");
 }
 
 TEST_F(NodeNamespaceTest, AddNamespaceAndRemove) {
-    ASSERT_NO_THROW(root.addNamespace("test", "https://test.com"));
-    ASSERT_NO_THROW(root.removeNamespace());
+    const auto addRes = root.addNamespace("test", "https://test.com");
+    ASSERT_TRUE(addRes) << addRes.error().what();
+    const auto removeRes = root.removeNamespace();
+    ASSERT_TRUE(removeRes) << removeRes.error().what();
     auto [prefix, uri] = root.getNamespace();
     EXPECT_TRUE(prefix.empty());
     EXPECT_TRUE(uri.empty());
 }
 
 TEST_F(NodeNamespaceTest, AddMultipleNamespaces) {
-    ASSERT_NO_THROW(root.addNamespace("test1", "https://test1.com"));
+    const auto addFirstRes = root.addNamespace("test1", "https://test1.com");
+    ASSERT_TRUE(addFirstRes) << addFirstRes.error().what();
     auto [prefix1, uri1] = root.getNamespace();
     EXPECT_EQ(prefix1, "test1");
     EXPECT_EQ(uri1, "https://test1.com");
 
-    ASSERT_NO_THROW(root.addNamespace("test2", "https://test2.com"));
+    const auto addSecondRes = root.addNamespace("test2", "https://test2.com");
+    ASSERT_TRUE(addSecondRes) << addSecondRes.error().what();
     auto [prefix2, uri2] = root.getNamespace();
     EXPECT_EQ(prefix2, "test2");
     EXPECT_EQ(uri2, "https://test2.com");
